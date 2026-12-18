@@ -34,11 +34,8 @@
 | Платформа | Файл |
 |-----------|------|
 | Windows x64 | `sf2lab-studio-0.4.0-windows-x64.zip` |
-| Windows ARM64 | `sf2lab-studio-0.4.0-windows-arm64.zip` |
 | Linux x64 | `sf2lab-studio-0.4.0-linux-x64.tar.gz` |
 | Linux ARM64 (Raspberry Pi 4/5 с 64-битной ОС, ARM-серверы) | `sf2lab-studio-0.4.0-linux-arm64.tar.gz` |
-| macOS Apple Silicon | `sf2lab-studio-0.4.0-macos-arm64.tar.gz` |
-| macOS Intel | `sf2lab-studio-0.4.0-macos-x64.tar.gz` |
 
 ### Windows
 
@@ -56,16 +53,6 @@ cd sf2lab-studio-0.4.0-linux-x64
 Нужны библиотека ALSA (`libasound2`), графика с OpenGL (Mesa) и рабочий стол на X11 или Wayland.
 Debian/Ubuntu/Raspberry Pi OS: `sudo apt install libasound2 libgl1 libxkbcommon0`.
 Для системных диалогов «открыть/сохранить» нужен `xdg-desktop-portal` (есть в GNOME, KDE и Raspberry Pi OS); без него в окне появится поле для ввода пути.
-
-### macOS
-
-```
-tar xzf sf2lab-studio-0.4.0-macos-arm64.tar.gz
-xattr -dr com.apple.quarantine sf2lab-studio-0.4.0-macos-arm64
-./sf2lab-studio-0.4.0-macos-arm64/sf2lab-studio
-```
-
-Программа не подписана, поэтому macOS блокирует её при первом запуске. Команда `xattr` снимает блокировку.
 
 ### Сборка из исходников
 
@@ -111,7 +98,7 @@ cargo build --release
 - Воспроизведение идёт по заранее отрендеренному буферу: после смены параметров звук обновляется с задержкой 0,2–1 с.
 - Импорт аудио только из WAV.
 - Компрессор мастер-шины приближён к Web Audio, громкость может немного отличаться от оригинала.
-- Сборки для Windows и Linux ARM64 проверены ограниченно: окно на реальном ARM-устройстве, а также версии для Windows ARM и macOS мной не запускались, они собираются автоматически в GitHub Actions. Нашли ошибку — откройте [Issue](https://github.com/PavelVea/sf2-lab/issues) и опишите, что делали и что увидели.
+- Сборки для Windows и Linux ARM64 проверены ограниченно: окно на реальном ARM-устройстве, а также версии для Windows ARM и они собираются автоматически в GitHub Actions. Нашли ошибку — откройте [Issue](https://github.com/PavelVea/sf2-lab/issues) и опишите, что делали и что увидели.
 
 ## Лицензия
 
