@@ -1,5 +1,4 @@
-[README.md](https://github.com/user-attachments/files/36527496/README.md)
-# sf2-lab# SF2 LAB · Studio
+# SF2 LAB · Studio
 
 [![build](https://github.com/PavelVea/sf2-lab/actions/workflows/build.yml/badge.svg)](https://github.com/PavelVea/sf2-lab/actions/workflows/build.yml)
 ![version](https://img.shields.io/badge/version-0.4.0-blue)
