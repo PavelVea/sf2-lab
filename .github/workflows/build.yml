@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -18,52 +18,44 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows-x64,   os: windows-latest,   target: x86_64-pc-windows-msvc }
-          - { name: windows-arm64, os: windows-11-arm,   target: aarch64-pc-windows-msvc }
-          - { name: linux-x64,     os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu }
-          - { name: linux-arm64,   os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
-          - { name: macos-arm64,   os: macos-latest,     target: aarch64-apple-darwin }
-          - { name: macos-x64,     os: macos-latest,     target: x86_64-apple-darwin }
+          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
+          - { name: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { name: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
     steps:
       - uses: actions/checkout@v4
-
+      - name: Restore Rust source snapshot
+        run: tar -xzf .github/ci/sources-0.4.3.tar.gz
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-
-      - name: Системные пакеты (Linux)
+      - name: Install Linux audio build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
-
-      - name: Тесты
-        if: matrix.name != 'macos-x64'
-        run: cargo test --release --lib --target ${{ matrix.target }}
-
-      - name: Сборка
+      - name: Test
+        run: cargo test --release --target ${{ matrix.target }}
+      - name: Build
         run: cargo build --release --target ${{ matrix.target }}
-
-      - name: Упаковка (Linux, macOS)
-        if: runner.os != 'Windows'
+      - name: Package Linux
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           D=sf2lab-studio-$V-${{ matrix.name }}
           mkdir "$D"
-          cp target/${{ matrix.target }}/release/sf2lab-studio target/${{ matrix.target }}/release/sf2lab README.md "$D/"
+          cp target/${{ matrix.target }}/release/sf2lab-studio target/${{ matrix.target }}/release/sf2lab README.md CHANGELOG.md "$D/"
           tar czf "$D.tar.gz" "$D"
           echo "ASSET=$D.tar.gz" >> "$GITHUB_ENV"
-
-      - name: Упаковка (Windows)
+      - name: Package Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $V = (Select-String -Path Cargo.toml -Pattern '^version' | Select-Object -First 1).Line.Split('"')[1]
           $D = "sf2lab-studio-$V-${{ matrix.name }}"
           New-Item -ItemType Directory $D | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/sf2lab-studio.exe", "target/${{ matrix.target }}/release/sf2lab.exe", "README.md" $D
+          Copy-Item "target/${{ matrix.target }}/release/sf2lab-studio.exe", "target/${{ matrix.target }}/release/sf2lab.exe", "README.md", "CHANGELOG.md" $D
           Compress-Archive $D "$D.zip"
           "ASSET=$D.zip" | Out-File -FilePath $env:GITHUB_ENV -Append
-
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
@@ -73,11 +65,15 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Generate SHA-256
+        run: cd dist && sha256sum * > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
