@@ -18,12 +18,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
-          - { name: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
-          - { name: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { name: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { name: windows-x64,   os: windows-latest,   target: x86_64-pc-windows-msvc }
+          - { name: windows-arm64, os: windows-11-arm,   target: aarch64-pc-windows-msvc }
+          - { name: linux-x64,     os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu }
+          - { name: linux-arm64,   os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { name: macos-arm64,   os: macos-latest,     target: aarch64-apple-darwin }
+          - { name: macos-x64,     os: macos-latest,     target: x86_64-apple-darwin }
     steps:
       - uses: actions/checkout@v4
+      - name: Decode Rust source snapshot
+        run: python -c "import base64,pathlib; p=pathlib.Path('.github/ci/sources-0.4.3.tar.gz'); p.write_bytes(base64.b64decode(p.read_text('ascii')))"
       - name: Restore Rust source snapshot
         run: tar -xzf .github/ci/sources-0.4.3.tar.gz
       - uses: dtolnay/rust-toolchain@stable
@@ -36,8 +40,8 @@ jobs:
         run: cargo test --release --target ${{ matrix.target }}
       - name: Build
         run: cargo build --release --target ${{ matrix.target }}
-      - name: Package Linux
-        if: runner.os == 'Linux'
+      - name: Package Linux and macOS
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
