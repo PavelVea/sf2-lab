@@ -74,8 +74,15 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32> + Send + 'static>(
     dev.build_output_stream(cfg, move |d: &mut [T], _| fill(d, ch, &sh), |e| eprintln!("audio: {}", e), None).map_err(|e| e.to_string())
 }
 
+/// Имена доступных устройств вывода.
+pub fn device_names() -> Vec<String> {
+    let host = cpal::default_host();
+    host.output_devices().map(|d| d.filter_map(|x| x.name().ok()).collect()).unwrap_or_default()
+}
+
 impl Engine {
-    pub fn new() -> Engine {
+    /// `device` — имя устройства; пустая строка или неизвестное имя — устройство по умолчанию.
+    pub fn new(device: &str) -> Engine {
         let shared = Arc::new(Shared {
             buf: Mutex::new(Arc::new(Vec::new())),
             pos: AtomicUsize::new(0),
@@ -86,7 +93,8 @@ impl Engine {
         });
         let mut e = Engine { shared: shared.clone(), sr: 44100, ok: false, error: String::new(), _stream: None };
         let host = cpal::default_host();
-        let Some(dev) = host.default_output_device() else {
+        let named = if device.is_empty() { None } else { host.output_devices().ok().and_then(|mut it| it.find(|d| d.name().map(|n| n == device).unwrap_or(false))) };
+        let Some(dev) = named.or_else(|| host.default_output_device()) else {
             e.error = "no output device".into();
             return e;
         };

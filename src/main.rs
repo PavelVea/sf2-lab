@@ -1,4 +1,4 @@
-//! SF2 LAB · Studio — порт на Rust (CLI).
+//! SF2 LAB · Studio — консольная версия.
 //!
 //! Команды:
 //!   sf2lab render [опции]      сгенерировать песню (+ SF2, + аудио→мелодия) и сохранить WAV/MIDI/JSON
@@ -131,6 +131,9 @@ fn cmd_render(a: &Args) -> Result<(), String> {
     }
     if let Some(v) = a.num("vol")? {
         mus.vol = clamp(v, 0.0, 100.0);
+    }
+    if let Some(v) = a.num("reverb")? {
+        mus.reverb = clamp(v, 0.0, 100.0);
     }
     let mut st = Studio::new(mus);
     if let Some(path) = a.get("dump-notes") {
@@ -392,7 +395,7 @@ SF2 LAB · Studio ", env!("CARGO_PKG_VERSION"), " (Rust)
 
 Музыка:   --style free|sad|happy|calm|dark|energy|romance|dance|epic|dream
           --seed N --key C|C#|…|0..11 --mode 0..6|major|minor|… --prog 0..9
-          --bpm N --swing 0..100 --dens N --hum 0..100 --bars N --vol 0..100
+          --bpm N --swing 0..100 --dens N --hum 0..100 --bars N --vol 0..100 --reverb 0..100
           (--style выбирает лад/темп/прогрессию от сида, затем их можно переопределить)
 Дорожки:  --track ROLE=SRC   ROLE: bass pad arp lead drums melody
               SRC: тембр (sub sawb strings choir organ pluck bell epiano brass),

@@ -1,4 +1,4 @@
-//! Общие утилиты: ГПСЧ mulberry32, округления «как в JS», имена нот.
+//! Общие утилиты: ГПСЧ mulberry32, округление с .5 вверх, имена нот.
 
 pub fn clamp(v: f64, a: f64, b: f64) -> f64 {
     if v < a {
@@ -20,8 +20,8 @@ pub fn clampi(v: i64, a: i64, b: i64) -> i64 {
     }
 }
 
-/// Math.round из JS: .5 округляется вверх (к +inf).
-pub fn round_js(x: f64) -> f64 {
+/// Округление, при котором .5 идёт вверх (к +inf).
+pub fn round_half_up(x: f64) -> f64 {
     (x + 0.5).floor()
 }
 
@@ -30,7 +30,7 @@ pub fn round4(x: f64) -> f64 {
     (x * 1e4).round() / 1e4
 }
 
-/// mulberry32 — бит-в-бит тот же генератор, что и в JS-версии.
+/// mulberry32 — детерминированный ГПСЧ: один сид даёт одну и ту же последовательность на любой платформе.
 pub struct Rng {
     a: u32,
 }
@@ -52,7 +52,7 @@ pub const NOTE: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "
 
 #[allow(dead_code)]
 pub fn midi_name(m: f64) -> String {
-    let r = round_js(m) as i64;
+    let r = round_half_up(m) as i64;
     format!("{}{}", NOTE[r.rem_euclid(12) as usize], r.div_euclid(12) - 1)
 }
 
@@ -76,8 +76,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mulberry32_matches_js() {
-        // значения получены из оригинального JS: mulberry32(7)
+    fn mulberry32_is_stable() {
+        // эталонные значения для сида 7
         let mut r = Rng::new(7);
         let exp = [0.011704753153026104f64, 0.06195825757458806f64, 0.97690763277933f64];
         for e in exp {
@@ -86,9 +86,9 @@ mod tests {
     }
 
     #[test]
-    fn js_rounding() {
-        assert_eq!(round_js(2.5), 3.0);
-        assert_eq!(round_js(-2.5), -2.0);
+    fn rounding() {
+        assert_eq!(round_half_up(2.5), 3.0);
+        assert_eq!(round_half_up(-2.5), -2.0);
         assert_eq!(round4(0.123456), 0.1235);
     }
 }

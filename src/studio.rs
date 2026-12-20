@@ -1,5 +1,5 @@
 //! Состояние студии: настройки музыки/конвертации, дорожки, источники звука,
-//! построение песни, назначение нот на голоса (playNote) и офлайн-рендер.
+//! построение песни, назначение нот на голоса и офлайн-рендер.
 
 use crate::bank::*;
 use crate::pitch::{self, PitchParams, PitchStats, Quality};
@@ -78,6 +78,15 @@ impl ImpSample {
     }
 }
 
+/// Снимок состояния дорожки для отмены/повтора правок.
+#[derive(Clone)]
+pub struct TrackSnapshot {
+    pub ti: usize,
+    pub over: Option<Vec<Note>>,
+    pub over_src: Option<String>,
+    pub mute: bool,
+}
+
 #[derive(Clone)]
 pub struct Studio {
     pub mus: Mus,
@@ -102,7 +111,7 @@ impl Studio {
         60.0 / self.mus.bpm
     }
 
-    /// Аналог rebuild(): компилирует песню и выбирает тембры по сиду стиля.
+    /// Компилирует песню и выбирает тембры по сиду стиля.
     pub fn build_tracks(&mut self) {
         self.song = compile_song(&self.mus);
         let st = style_by_id(&self.mus.style);
@@ -142,6 +151,57 @@ impl Studio {
         }
     }
 
+    // ------------------------------------------------------------------ правка нот
+
+    pub fn snapshot(&self, ti: usize) -> TrackSnapshot {
+        let t = &self.tracks[ti];
+        TrackSnapshot { ti, over: t.over.clone(), over_src: t.over_src.clone(), mute: t.mute }
+    }
+
+    pub fn restore(&mut self, s: &TrackSnapshot) {
+        let t = &mut self.tracks[s.ti];
+        t.over = s.over.clone();
+        t.over_src = s.over_src.clone();
+        t.mute = s.mute;
+    }
+
+    /// Сгенерированные ноты дорожки становятся её собственными, чтобы их можно было править.
+    fn ensure_override(&mut self, ti: usize) {
+        if self.tracks[ti].over.is_none() {
+            self.tracks[ti].over = Some(self.song.tracks[ti].clone());
+            self.tracks[ti].over_src = Some("✏".to_string());
+        }
+    }
+
+    /// Добавить ноту. `false`, если такая нота (то же начало и высота) уже есть.
+    pub fn add_note(&mut self, ti: usize, n: Note) -> bool {
+        if self.track_notes(ti).iter().any(|x| x.midi == n.midi && (x.beat - n.beat).abs() < 1e-6) {
+            return false;
+        }
+        self.ensure_override(ti);
+        let t = &mut self.tracks[ti];
+        if let Some(v) = t.over.as_mut() {
+            v.push(n);
+            v.sort_by(|a, b| a.beat.partial_cmp(&b.beat).unwrap().then(a.midi.cmp(&b.midi)));
+        }
+        if ti == 5 {
+            t.mute = false;
+        }
+        true
+    }
+
+    /// Удалить ноту по индексу в `track_notes(ti)`.
+    pub fn remove_note(&mut self, ti: usize, idx: usize) -> bool {
+        if idx >= self.track_notes(ti).len() {
+            return false;
+        }
+        self.ensure_override(ti);
+        if let Some(v) = self.tracks[ti].over.as_mut() {
+            v.remove(idx);
+        }
+        true
+    }
+
     pub fn track_notes(&self, i: usize) -> &[Note] {
         match &self.tracks[i].over {
             Some(o) => o,
@@ -158,7 +218,7 @@ impl Studio {
         ROLES.iter().position(|r| *r == role).or_else(|| role.parse::<usize>().ok().filter(|&i| i < 6))
     }
 
-    /// Применить один пресет SF2 ко всем дорожкам (кроме «из аудио»), как кнопка «ко всем».
+    /// Применить один пресет SF2 ко всем дорожкам (кроме «из аудио»).
     pub fn sf2_apply_all(&mut self) {
         let Some(b) = &self.sf2 else { return };
         let (mut mel, mut dr) = (0usize, 0usize);
@@ -233,12 +293,12 @@ impl Studio {
             t.over_src = Some(name.to_string());
             t.mute = false;
             if stats.detected > 0.0 && self.cv.auto_tempo {
-                self.mus.bpm = clamp(round_js(stats.detected), 60.0, 170.0);
+                self.mus.bpm = clamp(round_half_up(stats.detected), 60.0, 170.0);
             }
         }
     }
 
-    // ------------------------------------------------------------------ playNote
+    // ------------------------------------------------------------------ ноты → голоса
 
     fn play_note<'a>(&'a self, ti: usize, n: &Note, regions: &'a HashMap<usize, Vec<Region>>, out: &mut Vec<VoiceSpec<'a>>) {
         let spb = self.spb();
@@ -320,7 +380,6 @@ impl Studio {
         };
         if tr.role == "drums" {
             // Ударные: «kit» — id ноты (0..4) выбирает kick/snare/hat/clap/tom.
-            // (В JS-оригинале у дорожки играл один сэмпл на все удары — id ноты игнорировался.)
             let di = if timbre == "kit" { (midi.clamp(0, 4)) as usize } else { drum_index(timbre).unwrap_or(0) };
             let s = &self.bank.samples[self.bank.drums[di]];
             out.push(VoiceSpec {
@@ -400,7 +459,7 @@ impl Studio {
             if !self.active_track(ti) {
                 continue;
             }
-            // Как в оригинале: громкость дорожки применяется и в голосе (gain), и на шине.
+            // Громкость дорожки применяется и в голосе (gain), и на шине.
             let bus = self.tracks[ti].gain * vol;
             for n in self.track_notes(ti) {
                 if n.beat * self.spb() >= song_sec {
@@ -414,11 +473,62 @@ impl Studio {
             }
             progress((ti + 1) as f64 / self.tracks.len() as f64);
         }
-        let (l, r) = mix.finish();
+        let (l, r) = mix.finish(self.mus.reverb);
         if channels == 1 {
             l.iter().zip(r.iter()).map(|(a, b)| (a + b) * 0.5).collect()
         } else {
             l.iter().zip(r.iter()).flat_map(|(a, b)| [*a, *b]).collect()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(beat: f64, midi: u8) -> Note {
+        Note { beat, dur: 0.5, midi, vel: 90 }
+    }
+
+    #[test]
+    fn edit_add_remove_and_snapshot() {
+        let mut st = Studio::new(Mus { bars: 4, ..Mus::default() });
+        let before = st.track_notes(3).len();
+        let snap = st.snapshot(3);
+        assert!(st.add_note(3, note(1.25, 70)));
+        assert!(!st.add_note(3, note(1.25, 70)), "дубликат не добавляется");
+        assert_eq!(st.track_notes(3).len(), before + 1);
+        assert!(st.tracks[3].over.is_some());
+        let idx = st.track_notes(3).iter().position(|n| n.midi == 70 && n.beat == 1.25).unwrap();
+        assert!(st.remove_note(3, idx));
+        assert_eq!(st.track_notes(3).len(), before);
+        st.restore(&snap);
+        assert!(st.tracks[3].over.is_none(), "отмена возвращает сгенерированные ноты");
+        assert!(!st.remove_note(3, 100_000));
+    }
+
+    #[test]
+    fn edits_survive_rebuild() {
+        let mut st = Studio::new(Mus { bars: 4, ..Mus::default() });
+        assert!(st.add_note(2, note(0.125, 101)));
+        st.mus.key = 5;
+        st.rebuild(false);
+        assert!(st.tracks[2].over.is_some());
+    }
+
+    #[test]
+    fn reverb_off_is_identity_and_on_adds_tail() {
+        let mut a = Studio::new(Mus { bars: 2, seed: 3, ..Mus::default() });
+        let dry = a.render(22050, 3.0, 2, &mut |_| {});
+        a.mus.reverb = 0.0;
+        assert_eq!(dry, a.render(22050, 3.0, 2, &mut |_| {}));
+        a.mus.reverb = 60.0;
+        let wet = a.render(22050, 3.0, 2, &mut |_| {});
+        let song = (a.song.l * a.spb() * 22050.0) as usize * 2;
+        let rms = |v: &[f32]| (v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / v.len().max(1) as f64).sqrt();
+        // после конца песни у сухого звука остаётся только затухание нот, у мокрого — заметный хвост
+        let tail_dry = rms(&dry[song + 22050..]);
+        let tail_wet = rms(&wet[song + 22050..]);
+        assert!(tail_wet > tail_dry * 1.5, "хвост ревербератора слышен: {} vs {}", tail_wet, tail_dry);
     }
 }

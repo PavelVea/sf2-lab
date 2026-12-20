@@ -1,5 +1,5 @@
 //! Офлайн-микшер: голоса (воспроизведение сэмпла с линейной интерполяцией, зацикливанием,
-//! огибающей громкости, панорамой), общая шина и компрессор в духе Web Audio DynamicsCompressor.
+//! огибающей громкости, панорамой), общая шина и динамический компрессор.
 
 use crate::util::*;
 
@@ -24,7 +24,7 @@ impl<'a> Pcm<'a> {
     }
 }
 
-/// Описание одного голоса (аналог параметров spawn() из JS).
+/// Описание одного голоса.
 pub struct VoiceSpec<'a> {
     pub pcm: Pcm<'a>,
     pub buf_rate: f64,
@@ -133,8 +133,10 @@ impl Mixer {
         }
     }
 
-    /// Компрессор + пик-нормализация (как в exportWav): если пик > 0.99, масштабируем до 0.99.
-    pub fn finish(mut self) -> (Vec<f32>, Vec<f32>) {
+    /// Реверберация (`reverb` 0..100) + компрессор + пик-нормализация:
+    /// если пик > 0.99, масштабируем до 0.99.
+    pub fn finish(mut self, reverb: f64) -> (Vec<f32>, Vec<f32>) {
+        add_reverb(&mut self.l, &mut self.r, self.sr, reverb);
         compress(&mut self.l, &mut self.r, self.sr);
         let mut peak = 0f32;
         for v in self.l.iter().chain(self.r.iter()) {
@@ -151,8 +153,7 @@ impl Mixer {
 
 // ----------------------------------------------------------------------------
 // Компрессор: threshold −14 dB, knee 20 dB, ratio 6, attack 2 мс, release 150 мс.
-// Статическая кривая и авто-makeup — как в Blink DynamicsCompressor; детектор упрощён
-// (пиковый, 6 мс упреждения).
+// Статическая кривая с мягким коленом и авто-makeup; детектор пиковый, упреждение 6 мс.
 
 struct Curve {
     lin_th: f64,
@@ -229,3 +230,93 @@ fn compress(l: &mut [f32], r: &mut [f32], sr: f64) {
         r[i] = (dr as f64 * g) as f32;
     }
 }
+
+// ----------------------------------------------------------------------------
+// Реверберация (схема Фривёрба: 8 гребенчатых фильтров + 4 всепропускающих на канал).
+
+struct Comb {
+    buf: Vec<f32>,
+    i: usize,
+    filt: f32,
+    damp: f32,
+    fb: f32,
+}
+
+impl Comb {
+    fn new(n: usize, fb: f32, damp: f32) -> Comb {
+        Comb { buf: vec![0.0; n.max(1)], i: 0, filt: 0.0, damp, fb }
+    }
+    #[inline]
+    fn p(&mut self, x: f32) -> f32 {
+        let o = self.buf[self.i];
+        self.filt = o * (1.0 - self.damp) + self.filt * self.damp;
+        self.buf[self.i] = x + self.filt * self.fb;
+        self.i += 1;
+        if self.i >= self.buf.len() {
+            self.i = 0;
+        }
+        o
+    }
+}
+
+struct Allpass {
+    buf: Vec<f32>,
+    i: usize,
+}
+
+impl Allpass {
+    fn new(n: usize) -> Allpass {
+        Allpass { buf: vec![0.0; n.max(1)], i: 0 }
+    }
+    #[inline]
+    fn p(&mut self, x: f32) -> f32 {
+        let b = self.buf[self.i];
+        let o = -x + b;
+        self.buf[self.i] = x + b * 0.5;
+        self.i += 1;
+        if self.i >= self.buf.len() {
+            self.i = 0;
+        }
+        o
+    }
+}
+
+/// Добавляет «мокрый» сигнал к сухому; `amount` 0..100, при 0 буферы не меняются.
+pub fn add_reverb(l: &mut [f32], r: &mut [f32], sr: f64, amount: f64) {
+    if amount <= 0.0 || l.is_empty() {
+        return;
+    }
+    let k = sr / 44100.0;
+    let sz = |n: usize| ((n as f64) * k).round() as usize;
+    let (fb, damp) = (0.7 + 0.28 * 0.72, 0.25);
+    const COMB: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+    const AP: [usize; 4] = [556, 441, 341, 225];
+    const SPREAD: usize = 23;
+    let mut cl: Vec<Comb> = COMB.iter().map(|&n| Comb::new(sz(n), fb as f32, damp)).collect();
+    let mut cr: Vec<Comb> = COMB.iter().map(|&n| Comb::new(sz(n + SPREAD), fb as f32, damp)).collect();
+    let mut al: Vec<Allpass> = AP.iter().map(|&n| Allpass::new(sz(n))).collect();
+    let mut ar: Vec<Allpass> = AP.iter().map(|&n| Allpass::new(sz(n + SPREAD))).collect();
+    let wet = (amount.clamp(0.0, 100.0) / 100.0) as f32 * REVERB_WET;
+    for i in 0..l.len() {
+        let inp = (l[i] + r[i]) * 0.015;
+        let mut ol = 0.0f32;
+        let mut or = 0.0f32;
+        for c in cl.iter_mut() {
+            ol += c.p(inp);
+        }
+        for c in cr.iter_mut() {
+            or += c.p(inp);
+        }
+        for a in al.iter_mut() {
+            ol = a.p(ol);
+        }
+        for a in ar.iter_mut() {
+            or = a.p(or);
+        }
+        l[i] += ol * wet;
+        r[i] += or * wet;
+    }
+}
+
+/// Множитель «мокрого» сигнала при 100 %.
+const REVERB_WET: f32 = 1.25;

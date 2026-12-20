@@ -79,7 +79,7 @@ fn goertzel(x: &[f32], off: usize, n: usize, f: f64, sr: f64) -> f64 {
 fn tempo(env: &[f64], fs: f64) -> f64 {
     let (mut best, mut bb) = (0.0, 0.0);
     for bpm in 60..=180 {
-        let lag = round_js((60.0 / bpm as f64) / fs) as usize;
+        let lag = round_half_up((60.0 / bpm as f64) / fs) as usize;
         if lag < 2 || lag + 2 >= env.len() {
             continue;
         }
@@ -123,7 +123,7 @@ fn map_note(m: f64, p: &PitchParams) -> i32 {
     v.clamp(0, 127) as i32
 }
 
-/// Усреднение каналов и простая децимация усреднением (как monoResample).
+/// Усреднение каналов и простая децимация усреднением.
 pub fn mono_resample(mono: &[f32], src_rate: f64, max_sec: f64, rate: f64) -> Vec<f32> {
     let n = mono.len().min((max_sec * src_rate).floor() as usize);
     if n == 0 {
@@ -275,7 +275,7 @@ pub fn analyze(x: &[f32], sr: f64, p: &mut PitchParams, q: Quality, progress: &m
                 for pk in pick {
                     let mm = map_note(pk as f64, p);
                     if mm >= 0 {
-                        let v = round_js(64.0 + 40.0 * (pw[0].1 / if mx != 0.0 { mx } else { 1.0 }));
+                        let v = round_half_up(64.0 + 40.0 * (pw[0].1 / if mx != 0.0 { mx } else { 1.0 }));
                         notes.push(Raw { b, d: step * 0.95, m: mm, v: v.clamp(40.0, 112.0) as i32 });
                     }
                 }
@@ -288,7 +288,7 @@ pub fn analyze(x: &[f32], sr: f64, p: &mut PitchParams, q: Quality, progress: &m
         let mut gap = 0;
         let gate = 0.55 + (100.0 - p.sens) / 100.0 * 0.34;
         let rg = peak * (0.035 + (100.0 - p.sens) / 100.0 * 0.10);
-        let min_f = 1usize.max(round_js((p.min_ms / 1000.0) / fs) as usize);
+        let min_f = 1usize.max(round_half_up((p.min_ms / 1000.0) / fs) as usize);
         for fr in &frames {
             let vo = fr.cl >= gate && fr.rms > rg && fr.midi > 0.0;
             if !vo {
@@ -331,13 +331,13 @@ pub fn analyze(x: &[f32], sr: f64, p: &mut PitchParams, q: Quality, progress: &m
             let mut beat = sg.t0 / spb;
             let mut dur = (if p.grid > 0.0 { p.grid } else { 0.12 }).max((sg.t1 - sg.t0) / spb);
             if p.grid > 0.0 {
-                beat = round_js(beat / p.grid) * p.grid;
-                dur = p.grid.max(round_js(dur / p.grid) * p.grid);
+                beat = round_half_up(beat / p.grid) * p.grid;
+                dur = p.grid.max(round_half_up(dur / p.grid) * p.grid);
             }
             if beat >= l {
                 continue;
             }
-            let mm = map_note(round_js(sg.pitch), p);
+            let mm = map_note(round_half_up(sg.pitch), p);
             if mm < 0 {
                 continue;
             }
@@ -346,13 +346,13 @@ pub fn analyze(x: &[f32], sr: f64, p: &mut PitchParams, q: Quality, progress: &m
                 b: round4(beat),
                 d: round4(dur.min(l - beat)),
                 m: mm,
-                v: round_js(46.0 + 70.0 * (sg.rms / pk).min(1.0)).clamp(38.0, 120.0) as i32,
+                v: round_half_up(46.0 + 70.0 * (sg.rms / pk).min(1.0)).clamp(38.0, 120.0) as i32,
             });
         }
     }
     notes.sort_by(|a, c| a.b.partial_cmp(&c.b).unwrap().then(a.m.cmp(&c.m)));
 
-    let max_n = 8usize.max(round_js(l * 8.0 * (p.dens / 100.0)) as usize);
+    let max_n = 8usize.max(round_half_up(l * 8.0 * (p.dens / 100.0)) as usize);
     if notes.len() > max_n {
         let mut sc: Vec<(usize, f64)> = notes.iter().enumerate().map(|(k, n)| (k, n.d * 1.6 + n.v as f64 / 127.0)).collect();
         sc.sort_by(|a, c| c.1.partial_cmp(&a.1).unwrap());

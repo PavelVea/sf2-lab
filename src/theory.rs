@@ -1,4 +1,4 @@
-//! Теория + генератор песни (порт compileSong): лады, прогрессии, стили.
+//! Теория и генератор песни: лады, прогрессии, стили.
 
 use crate::util::*;
 
@@ -99,11 +99,13 @@ pub struct Mus {
     pub bars: usize,
     pub vol: f64,
     pub looped: bool,
+    /// Реверберация на мастер-шине, 0..100 (0 — выключена).
+    pub reverb: f64,
 }
 
 impl Default for Mus {
     fn default() -> Self {
-        Mus { style: "free".into(), seed: 7, key: 0, mode: 1, prog: 0, bpm: 112.0, swing: 0.0, dens: 100.0, hum: 35.0, bars: 32, vol: 80.0, looped: true }
+        Mus { style: "free".into(), seed: 7, key: 0, mode: 1, prog: 0, bpm: 112.0, swing: 0.0, dens: 100.0, hum: 35.0, bars: 32, vol: 80.0, looped: true, reverb: 0.0 }
     }
 }
 
@@ -114,7 +116,7 @@ impl Mus {
         self.style = st.id.to_string();
         let mut r = Rng::new(self.seed);
         self.mode = st.modes[(r.next() * st.modes.len() as f64).floor() as usize];
-        self.bpm = round_js(st.bpm.0 + r.next() * (st.bpm.1 - st.bpm.0));
+        self.bpm = round_half_up(st.bpm.0 + r.next() * (st.bpm.1 - st.bpm.0));
         self.prog = (r.next() * PROGS.len() as f64).floor() as usize;
     }
 }
@@ -144,12 +146,12 @@ impl Gen {
         if b < 0.0 || b >= self.l {
             return;
         }
-        let q = round_js(b * 4.0);
+        let q = round_half_up(b * 4.0);
         let sw = if (b * 4.0 - q).abs() < 0.001 && (q as i64) % 2 == 1 { self.swing / 100.0 * 0.25 } else { 0.0 };
         let bb = (b + sw + (self.r.next() - 0.5) * 0.014 * self.hum).max(0.0);
         let dur = d.min(self.l - bb);
-        let vel = clamp(round_js(v + (self.r.next() - 0.5) * 22.0 * self.hum), 1.0, 127.0);
-        self.tr[ti].push(Note { beat: round4(bb), dur: round4(dur), midi: clamp(round_js(m), 0.0, 127.0) as u8, vel: vel as u8 });
+        let vel = clamp(round_half_up(v + (self.r.next() - 0.5) * 22.0 * self.hum), 1.0, 127.0);
+        self.tr[ti].push(Note { beat: round4(bb), dur: round4(dur), midi: clamp(round_half_up(m), 0.0, 127.0) as u8, vel: vel as u8 });
     }
 }
 
@@ -198,8 +200,7 @@ pub fn compile_song(m: &Mus) -> Song {
             })
             .collect();
         let mut arp: Vec<i32> = cd.iter().map(|&d| pitch_of(mode, key, d, 4)).collect();
-        // В JS-оригинале здесь пропущены аргументы (pitchOf(cd[0]+7,4)) и вызов падает с TypeError.
-        // Подразумевалась нота на октаву выше основного тона аккорда.
+        // Нота на октаву выше основного тона аккорда.
         arp.push(pitch_of(mode, key, cd[0] + 7, 4));
 
         if bar % 2 == 0 {

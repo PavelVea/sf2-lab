@@ -1,8 +1,8 @@
 [package]
 name = "sf2lab"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
-description = "SF2 LAB Studio — порт на Rust: генератор музыки, SoundFont (SF2), аудио→мелодия, пианоролл, экспорт WAV/MIDI"
+description = "SF2 LAB Studio: генератор музыки, SoundFont (SF2), аудио→мелодия, пианоролл, экспорт WAV/MIDI"
 default-run = "sf2lab-studio"
 
 [lib]

@@ -1,4 +1,4 @@
-//! Встроенный банк: синтез тембров и ударных (порт секции «built-in bank»).
+//! Встроенный банк: синтез тембров и ударных .
 
 use crate::util::*;
 use std::f64::consts::PI;
@@ -86,7 +86,7 @@ pub fn synth_tone(tb: &Timbre, f0: f64) -> Vec<f32> {
     let sr = SR as f64;
     let len = if tb.looped { LB } else { (tb.len * sr).round() as usize };
     let mut out = vec![0f32; len];
-    let mut rng = Lcg((round_js(f0 * 100.0) as i64 + (tb.id.len() * 977) as i64) as u32);
+    let mut rng = Lcg((round_half_up(f0 * 100.0) as i64 + (tb.id.len() * 977) as i64) as u32);
 
     if tb.ks {
         let n = ((sr / f0).round() as usize).max(2);
@@ -165,7 +165,7 @@ pub fn synth_drum(id: &str) -> Vec<f32> {
 }
 
 pub fn f2i(f: &[f32]) -> Vec<i16> {
-    f.iter().map(|&v| round_js(clamp(v as f64, -1.0, 1.0) * 32767.0) as i16).collect()
+    f.iter().map(|&v| round_half_up(clamp(v as f64, -1.0, 1.0) * 32767.0) as i16).collect()
 }
 
 pub struct Sample {

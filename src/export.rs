@@ -17,7 +17,7 @@ fn vlq(mut n: u32) -> Vec<u8> {
 
 pub fn midi_bytes(st: &Studio) -> Vec<u8> {
     let ppq = 480.0;
-    let tempo = round_js(60_000_000.0 / st.mus.bpm) as u32;
+    let tempo = round_half_up(60_000_000.0 / st.mus.bpm) as u32;
     let mut tracks: Vec<Vec<u8>> = Vec::new();
     tracks.push(vec![0, 0xFF, 0x51, 3, (tempo >> 16) as u8, (tempo >> 8) as u8, tempo as u8, 0, 0xFF, 0x58, 4, 4, 2, 24, 8]);
     for ti in 0..st.tracks.len() {
@@ -27,8 +27,8 @@ pub fn midi_bytes(st: &Studio) -> Vec<u8> {
         for n in st.track_notes(ti) {
             // id ударных 0..4 → ноты GM, чтобы файл звучал в любом секвенсоре
             let key = if drums && (n.midi as usize) < DRUM_KEYS.len() { DRUM_KEYS[n.midi as usize] as u8 } else { n.midi };
-            ev.push((round_js(n.beat * ppq) as i64, 1, key, n.vel));
-            ev.push((round_js((n.beat + n.dur) * ppq) as i64, 0, key, 0));
+            ev.push((round_half_up(n.beat * ppq) as i64, 1, key, n.vel));
+            ev.push((round_half_up((n.beat + n.dur) * ppq) as i64, 0, key, 0));
         }
         ev.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         let ch = if ti == 4 { 9 } else { ti as u8 };
@@ -79,8 +79,8 @@ pub fn project_json(st: &Studio, lang: &str) -> String {
     s.push_str("{\n \"version\": 2,\n");
     s.push_str(&format!(" \"set\": {{\"lang\": {}}},\n", js(lang)));
     s.push_str(&format!(
-        " \"mus\": {{\"style\": {}, \"seed\": {}, \"key\": {}, \"mode\": {}, \"prog\": {}, \"bpm\": {}, \"swing\": {}, \"dens\": {}, \"hum\": {}, \"bars\": {}, \"vol\": {}, \"loop\": {}}},\n",
-        js(&m.style), m.seed, m.key, m.mode, m.prog, m.bpm, m.swing, m.dens, m.hum, m.bars, m.vol, m.looped
+        " \"mus\": {{\"style\": {}, \"seed\": {}, \"key\": {}, \"mode\": {}, \"prog\": {}, \"bpm\": {}, \"swing\": {}, \"dens\": {}, \"hum\": {}, \"bars\": {}, \"vol\": {}, \"loop\": {}, \"reverb\": {}}},\n",
+        js(&m.style), m.seed, m.key, m.mode, m.prog, m.bpm, m.swing, m.dens, m.hum, m.bars, m.vol, m.looped, m.reverb
     ));
     s.push_str(&format!(
         " \"cv\": {{\"mode\": {}, \"grid\": {}, \"sens\": {}, \"min\": {}, \"scale\": {}, \"oct\": {}, \"tr\": {}, \"dens\": {}, \"tempo\": {}, \"range\": {}, \"target\": {}, \"len\": {}}},\n",
@@ -138,6 +138,7 @@ pub fn apply_project_json(st: &mut Studio, text: &str) -> Result<(), String> {
     st.mus.hum = clamp(f(m, "hum", 35.0), 0.0, 100.0);
     st.mus.bars = clamp(f(m, "bars", 32.0), 1.0, 256.0) as usize;
     st.mus.vol = clamp(f(m, "vol", 80.0), 0.0, 100.0);
+    st.mus.reverb = clamp(f(m, "reverb", 0.0), 0.0, 100.0);
     st.mus.looped = m.get("loop").and_then(|x| x.as_bool()).unwrap_or(true);
     if let Some(c) = v.get("cv") {
         st.cv.chord = c.get("mode").and_then(|x| x.as_str()) == Some("chord");

@@ -466,9 +466,9 @@ pub fn build_demo_sf2() -> Vec<u8> {
             igens.push(gen(G_KEYRANGE, ranges[zi].0 | (ranges[zi].1 << 8)));
             igens.push(gen(G_ROOT, *root));
             igens.push(gen(G_MODES, if tb.looped { 1 } else { 0 }));
-            igens.push(gen(G_REL, round_js(1200.0 * (if tb.rel > 0.0 { tb.rel } else { 0.1 }).log2()) as i32));
+            igens.push(gen(G_REL, round_half_up(1200.0 * (if tb.rel > 0.0 { tb.rel } else { 0.1 }).log2()) as i32));
             if tb.atk > 0.02 {
-                igens.push(gen(G_ATK, round_js(1200.0 * tb.atk.log2()) as i32));
+                igens.push(gen(G_ATK, round_half_up(1200.0 * tb.atk.log2()) as i32));
             }
             igens.push(gen(G_SAMPLE, sid));
             sid += 1;
