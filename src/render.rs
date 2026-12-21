@@ -221,13 +221,17 @@ fn compress(l: &mut [f32], r: &mut [f32], sr: f64) {
     let delay = (0.006 * sr).round() as usize;
     let mut env = 0.0f64;
     let (src_l, src_r) = (l.to_vec(), r.to_vec());
-    for i in 0..n {
-        let det = (src_l[i].abs().max(src_r[i].abs())) as f64;
+    // Compensate the lookahead latency while retaining the final samples.
+    // The detector sees future input; the output keeps its original length.
+    for i in 0..n + delay {
+        let det = if i < n { src_l[i].abs().max(src_r[i].abs()) as f64 } else { 0.0 };
         env += (det - env) * if det > env { att } else { rel };
         let g = if env > 1e-9 { c.apply(env) / env } else { 1.0 } * makeup;
-        let (dl, dr) = if i >= delay { (src_l[i - delay], src_r[i - delay]) } else { (0.0, 0.0) };
-        l[i] = (dl as f64 * g) as f32;
-        r[i] = (dr as f64 * g) as f32;
+        if i >= delay {
+            let j = i - delay;
+            l[j] = (src_l[j] as f64 * g) as f32;
+            r[j] = (src_r[j] as f64 * g) as f32;
+        }
     }
 }
 
