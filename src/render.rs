@@ -89,12 +89,9 @@ impl Mixer {
         if !v.looped {
             stop = stop.min(nat + 0.02);
         }
-        let (gl, gr) = if v.pan.abs() > 0.02 {
-            let x = (clamp(v.pan, -1.0, 1.0) + 1.0) / 2.0;
-            ((x * std::f64::consts::FRAC_PI_2).cos(), (x * std::f64::consts::FRAC_PI_2).sin())
-        } else {
-            (1.0, 1.0)
-        };
+        // Equal-power panning must be continuous through the center.
+        let x = (clamp(v.pan, -1.0, 1.0) + 1.0) / 2.0;
+        let (gl, gr) = ((x * std::f64::consts::FRAC_PI_2).cos(), (x * std::f64::consts::FRAC_PI_2).sin());
         let (gl, gr) = (gl * bus, gr * bus);
 
         let i0 = ((w * sr).ceil().max(0.0)) as usize;
@@ -221,13 +218,17 @@ fn compress(l: &mut [f32], r: &mut [f32], sr: f64) {
     let delay = (0.006 * sr).round() as usize;
     let mut env = 0.0f64;
     let (src_l, src_r) = (l.to_vec(), r.to_vec());
-    for i in 0..n {
-        let det = (src_l[i].abs().max(src_r[i].abs())) as f64;
+    // Compensate the lookahead latency while retaining the final samples.
+    // The detector sees future input; the output keeps its original length.
+    for i in 0..n + delay {
+        let det = if i < n { src_l[i].abs().max(src_r[i].abs()) as f64 } else { 0.0 };
         env += (det - env) * if det > env { att } else { rel };
         let g = if env > 1e-9 { c.apply(env) / env } else { 1.0 } * makeup;
-        let (dl, dr) = if i >= delay { (src_l[i - delay], src_r[i - delay]) } else { (0.0, 0.0) };
-        l[i] = (dl as f64 * g) as f32;
-        r[i] = (dr as f64 * g) as f32;
+        if i >= delay {
+            let j = i - delay;
+            l[j] = (src_l[j] as f64 * g) as f32;
+            r[j] = (src_r[j] as f64 * g) as f32;
+        }
     }
 }
 
@@ -320,3 +321,19 @@ pub fn add_reverb(l: &mut [f32], r: &mut [f32], sr: f64, amount: f64) {
 
 /// Множитель «мокрого» сигнала при 100 %.
 const REVERB_WET: f32 = 1.25;
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+
+    #[test]
+    fn compressor_preserves_last_sample() {
+        let mut l = vec![0.0; 1000];
+        let mut r = vec![0.0; 1000];
+        l[999] = 0.5;
+        r[999] = 0.25;
+        compress(&mut l, &mut r, 44100.0);
+        assert!(l[999] > 0.0 && r[999] > 0.0);
+        assert_eq!(l.len(), 1000);
+    }
+}
