@@ -201,10 +201,14 @@ impl Sf2Bank {
 
         let (so, sn) = rec("shdr", 46);
         let mut samples = Vec::new();
-        for i in 0..sn {
+        // The final shdr record is a terminal marker, not a sample.
+        for i in 0..sn.saturating_sub(1) {
             let o = so + i * 46;
-            let st = clampi(rd32(d, o + 20) as i64, 0, pcm.len() as i64);
-            let en = clampi(rd32(d, o + 24) as i64, st + 1, pcm.len() as i64);
+            let st = rd32(d, o + 20) as i64;
+            let en = rd32(d, o + 24) as i64;
+            if st >= en || en > pcm.len() as i64 {
+                return Err(format!("invalid sample bounds in shdr record {}", i));
+            }
             samples.push(Sf2Sample {
                 name: rd_str(d, o, 20),
                 start: st as usize,
@@ -220,7 +224,6 @@ impl Sf2Bank {
                 typ: rd16(d, o + 44),
             });
         }
-        samples.pop();
 
         let (po, pn) = rec("phdr", 38);
         let pr: Vec<(String, u16, u16, usize)> = (0..pn)
@@ -562,6 +565,15 @@ mod tests {
         // у ударных диапазон клавиш = одна нота GM
         let d = b.regions(4);
         assert!(d.iter().all(|r| r.kl == r.kh && r.root == r.kl));
+    }
+
+    #[test]
+    fn rejects_invalid_sample_bounds() {
+        let mut data = build_demo_sf2();
+        let shdr = data.windows(4).position(|w| w == b"shdr").expect("shdr");
+        // First sample starts at the end of the PCM address space.
+        data[shdr + 8 + 20..shdr + 8 + 24].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Sf2Bank::parse(&data).is_err());
     }
 
     #[test]
