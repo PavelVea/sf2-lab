@@ -89,12 +89,9 @@ impl Mixer {
         if !v.looped {
             stop = stop.min(nat + 0.02);
         }
-        let (gl, gr) = if v.pan.abs() > 0.02 {
-            let x = (clamp(v.pan, -1.0, 1.0) + 1.0) / 2.0;
-            ((x * std::f64::consts::FRAC_PI_2).cos(), (x * std::f64::consts::FRAC_PI_2).sin())
-        } else {
-            (1.0, 1.0)
-        };
+        // Equal-power panning must be continuous through the center.
+        let x = (clamp(v.pan, -1.0, 1.0) + 1.0) / 2.0;
+        let (gl, gr) = ((x * std::f64::consts::FRAC_PI_2).cos(), (x * std::f64::consts::FRAC_PI_2).sin());
         let (gl, gr) = (gl * bus, gr * bus);
 
         let i0 = ((w * sr).ceil().max(0.0)) as usize;
