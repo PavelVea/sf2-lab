@@ -1,7 +1,7 @@
 # SF2 LAB · Studio
 
 [![build](https://github.com/PavelVea/sf2-lab/actions/workflows/build.yml/badge.svg)](https://github.com/PavelVea/sf2-lab/actions/workflows/build.yml)
-![version](https://img.shields.io/badge/version-0.5.0-blue)
+![version](https://img.shields.io/badge/version-6.0.0-blue)
 ![platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%C2%B7%20x64%20%2B%20ARM64-lightgrey)
 ![rust](https://img.shields.io/badge/Rust-2021-orange)
 
@@ -20,6 +20,15 @@
 - **Аудио → мелодия** (из WAV): одноголосие (YIN) и аккорды (Гёрцель), квантование по сетке, подгонка к ладу, определение темпа. Файл можно использовать и как инструмент-сэмпл.
 - **Экспорт**: WAV (стерео), отдельные WAV по дорожкам, MIDI, проект (JSON) с возможностью открыть обратно.
 - **6 языков интерфейса**: русский, English, українська, español, Deutsch, 中文.
+
+## Что нового в 6.0.0 (предварительная версия)
+
+- Непрерывное equal-power панорамирование без скачка в центре.
+- Компенсация задержки компрессора с сохранением конца аудио.
+- Проверка границ сэмплов при чтении SF2.
+- Регрессионные тесты для компрессора и повреждённых границ сэмплов.
+
+Сборки 6.0.0 ещё не опубликованы; ссылки на архивы ниже описывают ожидаемые имена.
 
 ## Что нового в 0.5.0
 
@@ -46,10 +55,10 @@
 
 | Платформа | Файл |
 |-----------|------|
-| Windows x64 | `sf2lab-studio-0.5.0-windows-x64.zip` |
-| Windows ARM64 | `sf2lab-studio-0.5.0-windows-arm64.zip` |
-| Linux x64 | `sf2lab-studio-0.5.0-linux-x64.tar.gz` |
-| Linux ARM64 (Raspberry Pi 4/5 с 64-битной ОС, ARM-серверы) | `sf2lab-studio-0.5.0-linux-arm64.tar.gz` |
+| Windows x64 | `sf2lab-studio-6.0.0-windows-x64.zip` |
+| Windows ARM64 | `sf2lab-studio-6.0.0-windows-arm64.zip` |
+| Linux x64 | `sf2lab-studio-6.0.0-linux-x64.tar.gz` |
+| Linux ARM64 (Raspberry Pi 4/5 с 64-битной ОС, ARM-серверы) | `sf2lab-studio-6.0.0-linux-arm64.tar.gz` |
 | macOS (Apple Silicon и Intel) | будет в следующем обновлении |
 
 ### Windows
@@ -60,8 +69,8 @@
 ### Linux
 
 ```
-tar xzf sf2lab-studio-0.5.0-linux-x64.tar.gz
-cd sf2lab-studio-0.5.0-linux-x64
+tar xzf sf2lab-studio-6.0.0-linux-x64.tar.gz
+cd sf2lab-studio-6.0.0-linux-x64
 ./sf2lab-studio
 ```
 
