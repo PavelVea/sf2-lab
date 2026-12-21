@@ -167,7 +167,11 @@ impl Sf2Bank {
         if d.len() < 12 || &d[0..4] != b"RIFF" || &d[8..12] != b"sfbk" {
             return Err("RIFF/sfbk expected".into());
         }
-        let end = d.len().min(8 + rd32(d, 4) as usize);
+        let end = 8usize.checked_add(rd32(d, 4) as usize)
+            .ok_or("RIFF size overflow")?;
+        if end < 12 || end > d.len() {
+            return Err("truncated or invalid RIFF container".into());
+        }
         let mut name = String::new();
         let mut sdta: Option<(usize, usize)> = None;
         let mut pdta: HashMap<String, (usize, usize)> = HashMap::new();
@@ -192,6 +196,17 @@ impl Sf2Bank {
             Some(s) if need.iter().all(|k| pdta.contains_key(*k)) => s,
             _ => return Err("pdta/sdta missing".into()),
         };
+        // Hydra tables consist of fixed-size records and require terminal records.
+        for (key, size) in [("phdr", 38), ("pbag", 4), ("pgen", 4),
+                            ("inst", 22), ("ibag", 4), ("igen", 4), ("shdr", 46)] {
+            let len = pdta[key].1;
+            if len < size || len % size != 0 {
+                return Err(format!("invalid {} table size", key));
+            }
+        }
+        if sdta.1 % 2 != 0 {
+            return Err("invalid 16-bit sample data size".into());
+        }
         let bl = (sdta.1 & !1).min(d.len().saturating_sub(sdta.0));
         let pcm: Vec<i16> = d[sdta.0..sdta.0 + bl].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
         let rec = |k: &str, sz: usize| -> (usize, usize) {
@@ -259,16 +274,31 @@ impl Sf2Bank {
         };
         let (pgo, pga) = gens("pgen");
         let (igo, iga) = gens("igen");
+        // Reject malformed indices here rather than panicking later in regions().
+        let valid_bags = |bags: &[usize], gens: usize| {
+            !bags.is_empty() && bags.windows(2).all(|w| w[0] <= w[1])
+                && bags.iter().all(|&i| i <= gens)
+        };
+        let valid_zones = |ranges: &[(usize, usize)], bags: usize| {
+            ranges.iter().all(|&(start, end)| start <= end && end < bags)
+        };
+        let pb = bags("pbag");
+        let ib = bags("ibag");
+        if !valid_bags(&pb, pgo.len()) || !valid_bags(&ib, igo.len())
+            || !valid_zones(&presets.iter().map(|p| (p.bs, p.be)).collect::<Vec<_>>(), pb.len())
+            || !valid_zones(&instruments.iter().map(|i| (i.bs, i.be)).collect::<Vec<_>>(), ib.len()) {
+            return Err("invalid SF2 zone or generator indices".into());
+        }
         Ok(Sf2Bank {
             name,
             pcm,
             samples,
             presets,
             instruments,
-            pbag: bags("pbag"),
+            pbag: pb,
             pgo,
             pga,
-            ibag: bags("ibag"),
+            ibag: ib,
             igo,
             iga,
         })
@@ -573,6 +603,21 @@ mod tests {
         let shdr = data.windows(4).position(|w| w == b"shdr").expect("shdr");
         // First sample starts at the end of the PCM address space.
         data[shdr + 8 + 20..shdr + 8 + 24].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Sf2Bank::parse(&data).is_err());
+    }
+
+    #[test]
+    fn rejects_truncated_riff() {
+        let mut data = build_demo_sf2();
+        data.pop();
+        assert!(Sf2Bank::parse(&data).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_zone_indices() {
+        let mut data = build_demo_sf2();
+        let phdr = data.windows(4).position(|w| w == b"phdr").expect("phdr");
+        data[phdr + 8 + 24..phdr + 8 + 26].copy_from_slice(&u16::MAX.to_le_bytes());
         assert!(Sf2Bank::parse(&data).is_err());
     }
 
